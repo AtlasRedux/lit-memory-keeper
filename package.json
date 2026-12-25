@@ -1,0 +1,28 @@
+{
+  "name": "lit-memory-keeper",
+  "version": "3.1.0",
+  "description": "LIT Memory Keeper by Lunder IT: deterministic, cascading local memory for LM Studio conversations.",
+  "main": "src/index.ts",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "verify": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@lmstudio/sdk": "^1.5.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.2",
+    "vitest": "^5.0.5"
+  },
+  "displayName": "LIT Memory Keeper",
+  "author": "Lunder IT (LIT)",
+  "copyright": "Copyright (c) 2026 Lunder IT (LIT). All rights reserved.",
+  "license": "SEE LICENSE IN LICENSE",
+  "developerHandle": "AtlasRedux"
+}

@@ -1,0 +1,81 @@
+LIT COMMERCIAL SOFTWARE LICENSE
+Version 1.0 - 17 October 2026
+
+Copyright (c) 2026 Lunder IT (LIT). All rights reserved.
+LIT stands for Lunder IT.
+
+1. Scope and ownership
+This agreement applies to LIT Memory Keeper, including its Lunder IT source code,
+executables, tests, configuration templates, installation helpers, and
+documentation (the Software). The Software is licensed, not sold. Lunder IT
+retains ownership and all rights not expressly granted here.
+
+2. Authorized use
+A valid purchase or separate written authorization from Lunder IT grants a
+non-exclusive, worldwide, non-transferable license to install and use the
+Software for the licensed user's personal activities or internal business work.
+Unless your purchase terms specify otherwise, one license covers one named
+user, who may install it on devices they control. Other users require their
+own licenses. The license has no expiry unless a term is stated in your order
+or separate agreement, and remains subject to the conditions below.
+You may make backup copies and change documented settings and configuration
+files as reasonably necessary for your authorized use.
+
+3. Restrictions
+Without prior written permission from Lunder IT, you must not:
+- share, publish, upload, redistribute, give away, or otherwise supply the
+  Software, its source code, or substantial portions of it to another person;
+- sell, resell, rent, lend, sublicense, transfer, or pool access to the Software
+  or your license, or make it available to third parties as a hosted service;
+- modify the program source, create or maintain a fork, create derivative
+  software or derivative distributions, or incorporate its code in another
+  product; documented configuration changes under section 2 are permitted;
+- remove or obscure ownership, copyright, license, or attribution notices;
+- reverse engineer, decompile, disassemble, or circumvent licensing controls,
+  except to the limited extent that applicable law grants a right which cannot
+  lawfully be restricted by this agreement.
+Inspecting source supplied with the Software for authorized installation or
+operation does not grant redistribution, modification, or forking rights.
+
+4. Your content and results
+This agreement does not claim ownership of your conversations, memory records,
+files, code, or other original content. You may use, share, and sell your own
+results produced with the Software, subject to rights in third-party material.
+This permission does not allow distributing the Software itself or its code.
+
+5. Third-party components
+Third-party libraries, runtimes, browsers, and external programs retain their
+own licenses and copyrights. They are excluded from this proprietary grant.
+See THIRD_PARTY_NOTICES.md and notices accompanying those components. Nothing
+here limits rights those licenses grant in the third-party components alone.
+
+6. Updates and support
+Updates, upgrades, support, and services are included only when expressly
+promised in your purchase terms or a separate written agreement. Lunder IT
+may offer separate terms for future releases. Such terms do not retroactively
+replace the terms governing a copy you already received.
+
+7. Termination
+Lunder IT may terminate this license by written notice if you materially breach
+it. Upon termination, stop using the Software and remove your copies, except
+records you are legally required to retain. Ownership, restrictions, third-party
+rights, and the provisions below survive termination.
+
+8. Warranty and liability
+Except for express written commitments and rights that applicable law does not
+allow to be excluded, the Software is provided AS IS and AS AVAILABLE, without
+warranties of any kind. You are responsible for backups and for evaluating
+commands, file operations, and model-generated actions before authorizing them.
+To the extent permitted by applicable law, Lunder IT is not liable for indirect,
+incidental, special, or consequential loss, lost profits, or lost data, and its
+aggregate liability arising from the Software is limited to the license fees
+you paid for the affected Software. These limitations do not exclude liability
+or mandatory consumer rights that cannot lawfully be excluded or limited.
+
+9. Other agreements and earlier copies
+A separate written agreement signed or expressly issued by Lunder IT takes
+precedence where it conflicts with this license. If a term is unenforceable,
+the remaining terms continue to the extent permitted by law. This license
+governs copies provided under it and does not withdraw rights validly granted
+for earlier copies under another license. Additional permissions require
+written authorization from Lunder IT.
