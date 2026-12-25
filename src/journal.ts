@@ -206,6 +206,81 @@ const COMPATIBLE_CONTEXT_PATTERNS = [
 const WORKSPACE_MARKER_PATTERN =
   /^[\t ]*\[(?:lit-)?memory-keeper\s+workspace:[^\]\r\n]*\][\t ]*(?:\r?\n)?/gim;
 
+const LMSTUDIO_SYNTHETIC_REASONING_PAIR_PATTERN =
+  /__LM_STUDIO_INTERNAL_[\w-]*REASONING_START_[\w-]+__[\s\S]*?__LM_STUDIO_INTERNAL_[\w-]*REASONING_END_[\w-]+__[\t ]*(?:\r?\n)?/gi;
+
+const LMSTUDIO_SYNTHETIC_REASONING_END_PATTERN =
+  /__LM_STUDIO_INTERNAL_[\w-]*REASONING_END_[\w-]+__/gi;
+
+const GEMMA_THOUGHT_CHANNEL_PATTERN =
+  /<\|channel>thought[\s\S]*?<channel\|>[\t ]*(?:\r?\n)?/gi;
+
+const XML_REASONING_PAIR_PATTERNS = [
+  /<think\b[^>]*>[\s\S]*?<\/think>[\t ]*(?:\r?\n)?/gi,
+  /<thought\b[^>]*>[\s\S]*?<\/thought>[\t ]*(?:\r?\n)?/gi,
+  /<reasoning\b[^>]*>[\s\S]*?<\/reasoning>[\t ]*(?:\r?\n)?/gi,
+];
+
+/**
+ * Strip model thinking/reasoning blocks from assistant messages so internal
+ * scratchpads are never stored in the journal or re-injected into recall blocks.
+ * Handles LM Studio 0.4+ synthetic reasoning markers, Gemma 4 thought channels,
+ * and standard XML <think>/<thought>/<reasoning> tags.
+ */
+export function stripAssistantReasoning(input: string): string {
+  let output = String(input ?? "");
+  if (!output) return output;
+
+  // 1. Explicit synthetic START..END pairs.
+  output = output.replace(LMSTUDIO_SYNTHETIC_REASONING_PAIR_PATTERN, "");
+
+  // 2. Standalone LM Studio synthetic END marker (LM Studio 0.4+ puts parsed
+  // reasoning before the END marker and visible prose after it).
+  let lastSyntheticEnd = -1;
+  for (const match of output.matchAll(LMSTUDIO_SYNTHETIC_REASONING_END_PATTERN)) {
+    if (match.index !== undefined) {
+      lastSyntheticEnd = match.index + match[0].length;
+    }
+  }
+  if (lastSyntheticEnd !== -1) {
+    const afterMarker = output.slice(lastSyntheticEnd).trimStart();
+    if (afterMarker.length > 0) {
+      output = afterMarker;
+    } else {
+      output = output.replace(LMSTUDIO_SYNTHETIC_REASONING_END_PATTERN, "").trim();
+    }
+  }
+
+  // 3. Gemma 4 raw thought channel blocks.
+  output = output.replace(GEMMA_THOUGHT_CHANNEL_PATTERN, "");
+
+  // 4. Standard XML reasoning tags (<think>, <thought>, <reasoning>).
+  for (const pattern of XML_REASONING_PAIR_PATTERNS) {
+    output = output.replace(pattern, "");
+  }
+
+  // 5. Dangling closing </think> when the opening tag lived in the prompt template.
+  const loneCloseMatch = /<\/think>/i.exec(output);
+  if (loneCloseMatch && !/<think\b/i.test(output)) {
+    const afterClose = output.slice(loneCloseMatch.index + loneCloseMatch[0].length).trimStart();
+    if (afterClose.length > 0) {
+      output = afterClose;
+    }
+  }
+
+  return output.replace(/^(?:[\t ]*\r?\n)+/, "").replace(/^[\t ]+/, "");
+}
+
+/**
+ * Clean a conversation message before journaling or recall: strips plugin
+ * context decorations for all roles, and strips internal reasoning blocks
+ * from assistant messages.
+ */
+export function sanitizeJournalMessageText(role: JournalRole, input: string): string {
+  const withoutContext = stripLITMemoryKeeperInjectedContext(input);
+  return role === "assistant" ? stripAssistantReasoning(withoutContext) : withoutContext;
+}
+
 /**
  * Remove all known LIT Memory Keeper-owned prompt decorations while preserving the
  * user's own text. Canonical markers are exported so injectors and the journal
@@ -674,7 +749,7 @@ function parseHistory(history: readonly JournalMessageInput[]): ParsedInputMessa
     if (message.role !== "user" && message.role !== "assistant") continue;
     parsed.push({
       role: message.role,
-      text: stripLITMemoryKeeperInjectedContext(message.text),
+      text: sanitizeJournalMessageText(message.role, message.text),
       ...(message.timestamp ? { sourceTimestamp: message.timestamp } : {}),
     });
   }
@@ -708,7 +783,7 @@ function buildConversationRecords(
   let parentId: string | null = null;
   for (let depth = 0; depth < messages.length; depth += 1) {
     const message = messages[depth];
-    const text = stripLITMemoryKeeperInjectedContext(message.text);
+    const text = sanitizeJournalMessageText(message.role, message.text);
     const normalizedText = normalizeJournalText(text);
     const id = createJournalRecordId(parentId, message.role, normalizedText);
     records.push({

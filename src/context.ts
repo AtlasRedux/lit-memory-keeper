@@ -4,7 +4,7 @@
 import { createHash } from "crypto";
 import { open, readdir, readFile, stat } from "fs/promises";
 import { basename, extname, join, resolve } from "path";
-import { loadArchiveChunk } from "./journal.js";
+import { loadArchiveChunk, stripAssistantReasoning } from "./journal.js";
 import { memoryStorageRoot } from "./branding.js";
 import type { MemoryItem } from "./retrieval.js";
 
@@ -813,27 +813,30 @@ function archiveEntriesFrom(snapshot: JournalSnapshotLike): readonly ArchiveInde
     ?? [];
 }
 
-function contentFromTurn(value: unknown, maxChars: number): string {
-  if (typeof value === "string") return compactText(value, maxChars);
+function rawContentFromTurn(value: unknown): string {
+  if (typeof value === "string") return value;
   if (!isRecord(value)) return "";
   for (const key of ["text", "content", "message", "body"]) {
     const direct = toStringValue(value[key]);
-    if (direct !== undefined) return compactText(direct, maxChars);
+    if (direct !== undefined) return direct;
   }
   if (Array.isArray(value.content)) {
-    return compactText(
-      value.content
-        .map((part) => {
-          if (typeof part === "string") return part;
-          if (!isRecord(part)) return "";
-          return toStringValue(part.text) ?? "";
-        })
-        .filter(Boolean)
-        .join(" "),
-      maxChars,
-    );
+    return value.content
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (!isRecord(part)) return "";
+        return toStringValue(part.text) ?? "";
+      })
+      .filter(Boolean)
+      .join(" ");
   }
   return "";
+}
+
+function contentFromTurn(value: unknown, maxChars: number, role = "turn"): string {
+  let raw = rawContentFromTurn(value);
+  if (role === "assistant") raw = stripAssistantReasoning(raw);
+  return compactText(raw, maxChars);
 }
 
 function roleFromTurn(value: unknown): string {
@@ -954,7 +957,7 @@ function addActiveTurns(
     const turn = turns[index];
     const role = roleFromTurn(turn);
     if (role === "tool") continue;
-    const content = stripGeneratedContext(contentFromTurn(turn, limits.maxItemChars));
+    const content = stripGeneratedContext(contentFromTurn(turn, limits.maxItemChars, role));
     if (!content) {
       diagnostics.add({
         code: "journal_turn_without_text",
@@ -1374,7 +1377,7 @@ export async function expandSelectedArchiveChunks(
       const turn = turns[index];
       const role = roleFromTurn(turn);
       if (role === "tool") continue;
-      const content = stripGeneratedContext(contentFromTurn(turn, limits.maxItemChars));
+      const content = stripGeneratedContext(contentFromTurn(turn, limits.maxItemChars, role));
       if (!content) continue;
       const record = isRecord(turn) ? turn : {};
       const recordId = idFromRecord(turn)

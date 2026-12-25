@@ -1,3 +1,21 @@
+# 3.1.1 — 2026-12-25
+
+Copyright (c) 2026 Lunder IT (LIT). All rights reserved.
+
+- Fixed thinking/reasoning blocks leaking into the journal and recalled context
+  blocks: assistant messages now strip LM Studio 0.4+ synthetic reasoning markers
+  (`__LM_STUDIO_INTERNAL_..._REASONING_END_...__`), Gemma 4 thought channels
+  (`<|channel>thought...<channel|>`), and XML `<think>`/`<thought>`/`<reasoning>`
+  tags on capture, recall, handoff, and voice-anchor extraction (including
+  retroactive cleanup when reading older stored journal records).
+- Fixed automatic mid-chat recalls re-injecting turns that are still right above
+  in the active visible chat window: automatic recalls now suppress recent
+  visible turns up to 40 messages / 48,000 characters (while explicit `@memory`
+  and `@sync` keep the short 6-message window and chat resets still pull full
+  prior history).
+- Added regression tests covering all reasoning-stripping formats, retroactive
+  read cleanup, and active visible-window suppression; 88 tests now pass.
+
 # 3.1.0 — 2026-12-25
 
 Copyright (c) 2026 Lunder IT (LIT). All rights reserved.

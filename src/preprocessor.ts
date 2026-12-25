@@ -19,6 +19,7 @@ import {
   loadJournalSnapshot,
   normalizeJournalText,
   rebuildIndex,
+  sanitizeJournalMessageText,
   stripLITMemoryKeeperInjectedContext,
   type IngestConversationResult,
   type JournalSnapshot,
@@ -61,6 +62,8 @@ const MAX_RECENT_EMISSION_GROUPS = 16;
 const RECENT_EMISSION_TURN_HORIZON = 24;
 const MAX_RECALL_BRANCHES = 64;
 const RECENT_BRANCH_SUPPRESSION = 6;
+const AUTO_VISIBLE_SUPPRESSION_MESSAGES = 40;
+const AUTO_VISIBLE_SUPPRESSION_CHARS = 48_000;
 const MIXED_BRANCH_ARCHIVE_TAG = "journal-mixed-branch-summary";
 
 interface RecallRuntimeState {
@@ -328,7 +331,9 @@ function visibleJournalRecordIds(
   for (const message of conversationMessages(history)) {
     const role = message.getRole();
     if (role !== "user" && role !== "assistant") continue;
-    const normalized = normalizeJournalText(message.getText());
+    const normalized = normalizeJournalText(
+      sanitizeJournalMessageText(role, message.getText()),
+    );
     const id = createJournalRecordId(parentId, role, normalized);
     ids.push(id);
     parentId = id;
@@ -342,6 +347,39 @@ function visibleJournalRecordIds(
   return ids;
 }
 
+function recentVisibleSuppressionIds(
+  visibleHistory: readonly ChatMessage[],
+  visibleIdList: readonly string[],
+  explicit: boolean,
+): Set<string> {
+  if (!visibleIdList.length) return new Set();
+  if (explicit) {
+    return new Set(visibleIdList.slice(-RECENT_BRANCH_SUPPRESSION));
+  }
+  // On automatic mid-chat recalls, avoid re-injecting turns that are still right
+  // above in the active chat window (up to 40 messages / 48K chars), while still
+  // allowing very old turns beyond that window to be recalled on long sessions.
+  const suppressed = new Set<string>();
+  const lastIndex = visibleIdList.length - 1;
+  suppressed.add(visibleIdList[lastIndex]);
+  let totalChars = 0;
+  for (let histIdx = visibleHistory.length - 1; histIdx >= 0; histIdx -= 1) {
+    const id = visibleIdList[histIdx];
+    if (!id) continue;
+    const role = visibleHistory[histIdx].getRole();
+    const cleanLen = role === "user" || role === "assistant"
+      ? sanitizeJournalMessageText(role, visibleHistory[histIdx].getText()).length
+      : 0;
+    const withinMinimum = suppressed.size < RECENT_BRANCH_SUPPRESSION;
+    const withinWindow = suppressed.size < AUTO_VISIBLE_SUPPRESSION_MESSAGES
+      && (totalChars + cleanLen <= AUTO_VISIBLE_SUPPRESSION_CHARS);
+    if (!withinMinimum && !withinWindow) break;
+    suppressed.add(id);
+    totalChars += cleanLen;
+  }
+  return suppressed;
+}
+
 function queryForRecall(
   currentText: string,
   history: readonly ChatMessage[],
@@ -352,7 +390,12 @@ function queryForRecall(
 
   const supporting = conversationMessages(history)
     .slice(-2)
-    .map((message) => stripLITMemoryKeeperInjectedContext(message.getText()).trim())
+    .map((message) => {
+      const role = message.getRole();
+      return role === "user" || role === "assistant"
+        ? sanitizeJournalMessageText(role, message.getText()).trim()
+        : stripLITMemoryKeeperInjectedContext(message.getText()).trim();
+    })
     .filter(Boolean)
     .map((text) => text.slice(-1_000));
   return [cleanCurrent, ...supporting].filter(Boolean).join("\n");
@@ -1062,12 +1105,26 @@ export async function preprocess(
     visibleIds,
     strictCurrentBranch,
   );
-  const suppressedIds = new Set(
-    visibleIdList.slice(-RECENT_BRANCH_SUPPRESSION),
+  const suppressedIds = recentVisibleSuppressionIds(
+    visibleConversation,
+    visibleIdList,
+    triggers.explicit,
   );
-  const searchableItems = scopedItems.filter(
-    (item) => !item.sourceId || !suppressedIds.has(item.sourceId),
-  );
+  const fullySuppressedChunks = triggers.explicit
+    ? new Set<string>()
+    : new Set(
+      (snapshot?.archiveIndex.chunks ?? [])
+        .filter((chunk) => chunk.recordIds.length > 0 && chunk.recordIds.every((id) => suppressedIds.has(id)))
+        .map((chunk) => chunk.episodeId),
+    );
+  const searchableItems = scopedItems.filter((item) => {
+    if (!item.sourceId) return true;
+    if (suppressedIds.has(item.sourceId)) return false;
+    if (itemHasSource(item, "journal-archive-index") && fullySuppressedChunks.has(item.sourceId)) {
+      return false;
+    }
+    return true;
+  });
   const continuityCue = detectContinuityCue(cleanUserText);
   const query = queryForRecall(cleanUserText, historyMessages, continuityCue);
   let ranked = rankMemoryItems(query, searchableItems);
@@ -1219,7 +1276,10 @@ export async function preprocess(
 
     let handoffTurns: HandoffTurn[] = [];
     let voiceAnchors: VoiceAnchor[] = [];
-    if (isBootstrapRecall && snapshot) {
+    // Handoff tail + voice anchors bridge a fresh/reset chat over prior workspace
+    // history. When the current visible chat is already on an active stored branch
+    // (strictCurrentBranch), never pull turns from an abandoned sibling branch.
+    if (isBootstrapRecall && snapshot && !strictCurrentBranch) {
       const handoffCount = Math.round(numberConfig(perChat, "handoffTurns", 6, 0, 12));
       try {
         const handoffResult = await selectHandoffTurns(workspace, snapshot, {

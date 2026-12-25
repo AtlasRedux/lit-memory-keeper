@@ -3,6 +3,8 @@
 
 import {
   loadArchiveChunk,
+  sanitizeJournalMessageText,
+  stripAssistantReasoning,
   stripLITMemoryKeeperInjectedContext,
   type JournalRecord,
   type JournalSnapshot,
@@ -165,7 +167,10 @@ export async function selectHandoffTurns(
     .slice(0, maxTurns)
     .reverse()
     .flatMap((record): HandoffTurn[] => {
-      const text = cleanVerbatimTurnText(record.text, maxTurnChars);
+      const text = cleanVerbatimTurnText(
+        sanitizeJournalMessageText(record.role, record.text),
+        maxTurnChars,
+      );
       if (!text) return [];
       return [{
         id: record.id,
@@ -268,7 +273,7 @@ export function extractVoiceAnchors(
 
   const candidates: QuoteCandidate[] = [];
   assistantRecords.forEach((record, recencyRank) => {
-    const cleaned = stripLITMemoryKeeperInjectedContext(record.text);
+    const cleaned = stripAssistantReasoning(stripLITMemoryKeeperInjectedContext(record.text));
     for (const match of cleaned.matchAll(QUOTE_PATTERN)) {
       const rawQuote = (match[1] ?? match[2] ?? "").replace(/\s+/g, " ").trim();
       if (rawQuote.length < MIN_VOICE_QUOTE_CHARS || rawQuote.length > MAX_VOICE_QUOTE_CHARS) {

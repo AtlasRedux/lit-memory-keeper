@@ -11,10 +11,17 @@ import {
   extractVoiceAnchors,
   selectHandoffTurns,
 } from "../src/handoff.js";
-import { ingestConversation } from "../src/journal.js";
+import {
+  ingestConversation,
+  sanitizeJournalMessageText,
+  stripAssistantReasoning,
+} from "../src/journal.js";
 import { packMemoryContext, type MemoryItem } from "../src/retrieval.js";
 import { preprocess } from "../src/preprocessor.js";
-import { loadLegacyContextCandidates } from "../src/context.js";
+import {
+  loadJournalContextCandidates,
+  loadLegacyContextCandidates,
+} from "../src/context.js";
 import { toolsProvider } from "../src/tools.js";
 import { writeJson } from "../src/fsutil.js";
 
@@ -250,5 +257,96 @@ describe("verbatim handoff tail and voice anchors", () => {
     expect(text).toContain("If it involves guns, walk back out that door.");
     expect(text).toContain("IRON-92");
     expect(text).toContain("Never touches firearms.");
+  });
+
+  it("strips LM Studio synthetic reasoning, Gemma thought channels, and XML think tags from assistant turns only", async () => {
+    const lmStudioSynthetic =
+      " Internal scratchpad about Vance and compliance check.\n"
+      + "__LM_STUDIO_INTERNAL_LSEP_SYNTHETIC_REASONING_END_f4e9a8d2c6b14d0c9e5f3a7b8c1d2e6a__ "
+      + "Vance slid the case back without touching it.";
+    expect(stripAssistantReasoning(lmStudioSynthetic)).toBe(
+      "Vance slid the case back without touching it.",
+    );
+
+    const gemmaChannel = "<|channel>thought\nCheck boundaries.\n<channel|>She stepped back.";
+    expect(stripAssistantReasoning(gemmaChannel)).toBe("She stepped back.");
+
+    const xmlThink = "<think>\nDrafting response...\n</think>\n\n\"No,\" he said.";
+    expect(stripAssistantReasoning(xmlThink)).toBe("\"No,\" he said.");
+
+    // User messages mentioning <think> stay untouched.
+    expect(sanitizeJournalMessageText("user", "Why did <think>leak</think> show up?")).toBe(
+      "Why did <think>leak</think> show up?",
+    );
+
+    // Capturing strips assistant reasoning cleanly before persisting to active.jsonl.
+    const root = await makeWorkspace();
+    const ingested = await ingestConversation({
+      workspace: root,
+      history: [
+        { role: "user", text: "Take the rifle." },
+        { role: "assistant", text: lmStudioSynthetic },
+      ],
+    });
+    const storedAssistant = ingested.snapshot.activeRecords[1];
+    expect(storedAssistant.text).toBe("Vance slid the case back without touching it.");
+    expect(storedAssistant.text).not.toContain("Internal scratchpad");
+
+    // Retroactive cleanup when reading pre-v3.1.1 records that already contain reasoning blobs.
+    const legacySnapshot = {
+      activeRecords: [
+        {
+          id: "msg_legacy_thought",
+          role: "assistant",
+          text: " Old huge reasoning blob ".repeat(50)
+            + "__LM_STUDIO_INTERNAL_LSEP_SYNTHETIC_REASONING_END_deadbeef__ Actual visible prose.",
+          capturedAt: "2026-12-25T21:00:00.000Z",
+        },
+      ],
+    };
+    const loaded = loadJournalContextCandidates(legacySnapshot);
+    expect(loaded.items[0].content).toBe("Actual visible prose.");
+  });
+
+  it("does not echo recent visible-window turns during ordinary automatic mid-chat recalls", async () => {
+    const root = await makeWorkspace();
+    const historyTurns = [
+      { role: "user" as const, content: "Inspect the ledger for the oat shipment from Hans Jensen." },
+      { role: "assistant" as const, content: "Tila opened the ledger and noted Hans Jensen at the docks." },
+      { role: "user" as const, content: "Check the stables next." },
+      { role: "assistant" as const, content: "Erik confirmed ten sacks of oats were missing." },
+      { role: "user" as const, content: "Walk down to the docks before sunset." },
+      { role: "assistant" as const, content: "Tila reached the cramped shop smelling of salt and grain." },
+      { role: "user" as const, content: "Show him the receipt." },
+      { role: "assistant" as const, content: "She set the ledger squarely on the counter." },
+    ];
+    const config: Record<string, unknown> = {
+      workspace: root,
+      memoryMode: "balanced",
+      autoCapture: true,
+      autoInjectWorkspace: false,
+      recallBudgetChars: 4_000,
+      bootstrapBudgetChars: 8_000,
+      handoffTurns: 6,
+      recallThreshold: 0.3,
+      recallCooldownTurns: 0,
+      checkpointTurns: 0,
+      activeJournalTurns: 48,
+      triggerWord: "@memory",
+      syncTriggerWord: "@sync",
+    };
+    const controller = {
+      getPluginConfig: () => ({ get: (key: string) => config[key] }),
+      getGlobalPluginConfig: () => ({ get: () => "" }),
+      pullHistory: async () => Chat.from(historyTurns),
+      debug: vi.fn(),
+    };
+
+    // Turn 5 mentions Hans Jensen and the oat shipment, which is STILL visible 8 messages above.
+    const out = await preprocess(
+      controller as never,
+      ChatMessage.create("user", "Ask Hans Jensen again about the missing oat shipment from earlier."),
+    );
+    expect(out.getText()).not.toContain("<!-- lit-memory-keeper:context:start -->");
   });
 });
