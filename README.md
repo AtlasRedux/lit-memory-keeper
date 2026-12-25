@@ -2,8 +2,6 @@
 
 Copyright (c) 2026 Lunder IT (LIT). All rights reserved. LIT stands for Lunder IT.
 
-**Capture always. Recall selectively.**
-
 For a practical Windows/LM Studio walkthrough, see [QUICKSTART.md](QUICKSTART.md).
 
 LIT Memory Keeper is an LM Studio plugin for persistent continuity in long-running
